@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>ADMIN</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js"></script>
+    <script src="dashboard.js"></script>
+</head>
+
+<body>
+
+    <h1>ADMIN DASHBOARD</h1>
+    <p id="status">Loading...</p>
+
+    <!-- Alerts appear here (falls and help requests) -->
+    <div id="alertBox" class="alert" style="display:none">
+        <b>ALERTS</b>
+        <div id="alertList"></div>
+        <button onclick="clearAlerts()">Clear alerts</button>
+    </div>
+
+    <!-- Split screen: residents on the left, selected resident's logs on the right -->
+    <div class="split">
+
+        <div class="block">
+            <h2>Residents</h2>
+            <table>
+                <thead>
+                    <tr><th>Name</th><th>Room</th><th>Open requests</th><th>Last event</th></tr>
+                </thead>
+                <tbody id="residentsTable"></tbody>
+            </table>
+            <p>Click a resident to see their logs.</p>
+        </div>
+
+        <div class="block">
+            <h2 id="logsTitle">Resident Logs</h2>
+            <button onclick="clearLogs()">Clear logs</button>
+            <table>
+                <thead>
+                    <tr><th>Time</th><th>Event</th><th>Request status</th></tr>
+                </thead>
+                <tbody id="logsTable"></tbody>
+            </table>
+        </div>
+
+    </div>
+
+    <!-- All help requests from every resident -->
+    <div class="block">
+        <h2>Help Requests</h2>
+        <table>
+            <thead>
+                <tr><th>Time</th><th>Resident</th><th>Room</th><th>Status</th><th>Action</th></tr>
+            </thead>
+            <tbody id="requestsTable"></tbody>
+        </table>
+    </div>
+
+</body>
+</html>

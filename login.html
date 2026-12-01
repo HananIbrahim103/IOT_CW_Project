@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <title> LOGIN </title>
+        <link rel="stylesheet" href="styles.css">
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js"></script>
+        <script src="external.js"></script>
+    
+    </head>
+    <body>
+
+        <div class="login">
+            <form name="loginForm">
+                <h1>LOGIN</h1>
+
+                <label for="username">Username:</label><br>
+                <input type="text" id="username" name="username" placeholder="Enter Username"><br><br>
+
+                <label for="password">Password:</label><br>
+                <input type="password" id="password" name="password" placeholder="Enter Password"><br><br>
+
+                
+                <input type="button" onclick="validation()" value="Login">
+                <p id="output"></p>
+
+            </form> 
+        </div>
+
+    </body>
+</html>
