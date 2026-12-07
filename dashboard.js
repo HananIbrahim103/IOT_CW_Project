@@ -8,11 +8,16 @@ const CHECK_SECONDS = 2;        // how often we check ThingSpeak for a new entry
 
 
 // ================= GLOBAL VARIABLES =================
-let residents = [];      // list of residents (from localStorage)
+let residents = [];      // list of residents (from IndexedDB)
 let logs = {};           // logs[residentId] = list of log entries
 let selectedId = null;   // which resident is open in the logs panel
 let lastEntryIds = {};   // lastEntryIds[residentId] = newest ThingSpeak entry id we have loaded
 let checking = false;    // true while a check is running, so checks never overlap
+
+// Copies of saved values, loaded from IndexedDB at startup so the tables can use them straight away
+let answered = new Set(); // keys of help requests that have been answered
+let clearedBefore = {};   // clearedBefore[residentId] = hide entries up to this id
+let lastSeen = {};        // lastSeen[residentId] = newest entry already checked for alerts (null = never)
 
 
 // ================= SHA-256 HASH =================
@@ -23,10 +28,10 @@ function sha256(text) {
 
 
 // ================= DUMMY DATABASE (ONE RESIDENT) =================
-// Saved in localStorage. Private details are stored as SHA-256 hashes.
+// Saved in IndexedDB. Private details are stored as SHA-256 hashes.
 // Name and room are kept readable so the admin can see who is who.
-function createDummyDatabase() {
-    if (localStorage.getItem("residents") !== null) {
+async function createDummyDatabase() {
+    if (await dbCount("residents") > 0) {
         return; // database already exists
     }
 
@@ -41,7 +46,20 @@ function createDummyDatabase() {
         phoneHash: sha256("07123456789")    // emergency contact number
     };
 
-    localStorage.setItem("residents", JSON.stringify([resident]));
+    await dbPut("residents", resident);
+}
+
+// Load everything we need from IndexedDB into the variables above
+async function loadFromDatabase() {
+    residents = await dbGetAll("residents");
+
+    const answeredRecords = await dbGetAll("answered");
+    answered = new Set(answeredRecords.map(a => a.key));
+
+    for (const r of residents) {
+        clearedBefore[r.id] = Number(await getSetting("clearedBefore_" + r.id) || 0);
+        lastSeen[r.id] = await getSetting("lastSeen_" + r.id); // null if never seen
+    }
 }
 
 
@@ -66,10 +84,10 @@ async function getFeeds(resident) {
 
 // Turn ThingSpeak rows into simple log entries
 function feedsToLogs(resident, feeds) {
-    const clearedBefore = Number(localStorage.getItem("clearedBefore_" + resident.id) || 0);
+    const hideUpTo = clearedBefore[resident.id] || 0;
     const list = [];
     for (const feed of feeds) {
-        if (feed.entry_id <= clearedBefore) continue;
+        if (feed.entry_id <= hideUpTo) continue;
         const time = new Date(feed.created_at).toLocaleString();
         const key = resident.channelId + "-" + feed.entry_id; // unique id for this row
 
@@ -88,25 +106,20 @@ function feedsToLogs(resident, feeds) {
 
 
 // ================= ANSWERED REQUESTS =================
-// ThingSpeak cannot store "answered", so we keep a list in localStorage
-function getAnswered() {
-    return JSON.parse(localStorage.getItem("answered") || "[]");
-}
-
+// ThingSpeak cannot store "answered", so we keep them in the IndexedDB "answered" store
 function isAnswered(key) {
-    return getAnswered().includes(key);
+    return answered.has(key);
 }
 
-function markAnswered(key) {
-    const answered = getAnswered();
-    answered.push(key);
-    localStorage.setItem("answered", JSON.stringify(answered));
+async function markAnswered(key) {
+    answered.add(key);
+    await dbPut("answered", { key: key, answeredAt: new Date().toISOString() });
     showEverything();
 }
 
 // ================= CLEAR LOGS =================
 // Clears the logs of the resident that is currently selected
-function clearLogs() {
+async function clearLogs() {
     if (selectedId === null) {
         alert("Click a resident first.");
         return;
@@ -119,13 +132,18 @@ function clearLogs() {
     const newest = lastEntryIds[selectedId];
 
     if (newest) {
-        localStorage.setItem("clearedBefore_" + selectedId, newest);
+        clearedBefore[selectedId] = newest;
+        await setSetting("clearedBefore_" + selectedId, newest);
     }
     logs[selectedId] = [];
 
     // forget "answered" flags that belonged to this resident's old entries
-    const answered = getAnswered().filter(k => !k.startsWith(resident.channelId + "-"));
-    localStorage.setItem("answered", JSON.stringify(answered));
+    for (const key of Array.from(answered)) {
+        if (key.startsWith(resident.channelId + "-")) {
+            answered.delete(key);
+            await dbDelete("answered", key);
+        }
+    }
 
     showEverything();
 }
@@ -133,16 +151,15 @@ function clearLogs() {
 
 // ================= ALERTS =================
 // Only alert for rows newer than the last one we have already seen
-function checkForAlerts(resident, list) {
-    const lastSeenKey = "lastSeen_" + resident.id;
-    const lastSeen = localStorage.getItem(lastSeenKey);
+async function checkForAlerts(resident, list) {
+    const seen = lastSeen[resident.id];
 
     let newest = 0;
     for (const log of list) {
         if (log.entry > newest) newest = log.entry;
 
         // first time ever opening the dashboard: don't alert old history
-        if (lastSeen !== null && log.entry > Number(lastSeen)) {
+        if (seen !== null && seen !== undefined && log.entry > Number(seen)) {
             if (log.type === "Fall detected") {
                 addAlert("FALL DETECTED: " + resident.name + " (Room " + resident.room + ") at " + log.time);
             }
@@ -153,7 +170,8 @@ function checkForAlerts(resident, list) {
     }
 
     if (newest > 0) {
-        localStorage.setItem(lastSeenKey, newest);
+        lastSeen[resident.id] = newest;
+        await setSetting("lastSeen_" + resident.id, newest);
     }
 }
 
@@ -252,7 +270,7 @@ async function refresh() {
             if (latest !== lastEntryIds[r.id]) {
                 const feeds = await getFeeds(r);
                 logs[r.id] = feedsToLogs(r, feeds);
-                checkForAlerts(r, logs[r.id]);
+                await checkForAlerts(r, logs[r.id]);
                 lastEntryIds[r.id] = latest;
                 changed = true;
             }
@@ -266,15 +284,20 @@ async function refresh() {
     checking = false;
 }
 
-window.onload = function () {
+window.onload = async function () {
     // only allow access after logging in
     if (sessionStorage.getItem("loggedIn") !== "yes") {
         window.location.href = "login.html";
         return;
     }
 
-    createDummyDatabase();
-    residents = JSON.parse(localStorage.getItem("residents"));
+    try {
+        await createDummyDatabase();
+        await loadFromDatabase();
+    } catch (error) {
+        document.getElementById("status").textContent = "Could not open the database: " + error;
+        return;
+    }
 
     showEverything(); // show the residents straight away, before any data arrives
     refresh();

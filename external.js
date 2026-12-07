@@ -7,11 +7,14 @@ function sha256(text) {
     return CryptoJS.SHA256(text).toString();
 }
 
-// Save the admin login details (hashed) in localStorage
-localStorage.setItem("adminUser", ADMIN_USER);
-localStorage.setItem("adminPasswordHash", ADMIN_PASSWORD_HASH);
+// Save the admin login details (hashed) in the IndexedDB "settings" store
+async function saveAdmin() {
+    await setSetting("adminUser", ADMIN_USER);
+    await setSetting("adminPasswordHash", ADMIN_PASSWORD_HASH);
+}
+const adminSaved = saveAdmin();
 
-function validation() {
+async function validation() {
     let username = document.getElementById("username").value;
     let password = document.getElementById("password").value;
     let output = document.getElementById('output');
@@ -27,8 +30,16 @@ function validation() {
 
     // hash what the user typed and compare it with the stored hash
     let typedHash = sha256(password);
-    if ((username != localStorage.getItem("adminUser")) ||
-        (typedHash != localStorage.getItem("adminPasswordHash"))) {
+    let storedUser, storedHash;
+    try {
+        await adminSaved; // make sure the admin details are in the database
+        storedUser = await getSetting("adminUser");
+        storedHash = await getSetting("adminPasswordHash");
+    } catch (error) {
+        output.textContent = "Could not open the database: " + error;
+        return
+    }
+    if ((username != storedUser) || (typedHash != storedHash)) {
         output.textContent = "Incorrect username or password";
         return
     }
