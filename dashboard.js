@@ -1,8 +1,9 @@
 // ================= SETTINGS =================
 // Which ThingSpeak field holds which event. Change these to match your channel.
-const DOOR_FIELD = "field1";    // 1 = resident scanned RFID and entered their room
+const ADMIN_DOOR_FIELD = "field1";    // 1 = admin scanned RFID and entered their room
 const FALL_FIELD = "field2";    // 1 = fall detected (wearer did NOT cancel it)
 const REQUEST_FIELD = "field3"; // 1 = resident pressed the help button
+const RESIDENT_DOOR_FIELD = "field4"; // 1 = resident scanned RFID to open the door for a visitor
 
 const CHECK_SECONDS = 2;        // how often we check ThingSpeak for a new entry
 
@@ -91,14 +92,17 @@ function feedsToLogs(resident, feeds) {
         const time = new Date(feed.created_at).toLocaleString();
         const key = resident.channelId + "-" + feed.entry_id; // unique id for this row
 
-        if (feed[DOOR_FIELD] == "1") {
-            list.push({ key: key, entry: feed.entry_id, time: time, type: "Entered room" });
+        if (feed[ADMIN_DOOR_FIELD] == "1") {
+            list.push({ key: key, entry: feed.entry_id, time: time, type: "Staff entered room" });
         }
         if (feed[FALL_FIELD] == "1") {
             list.push({ key: key, entry: feed.entry_id, time: time, type: "Fall detected" });
         }
         if (feed[REQUEST_FIELD] == "1") {
             list.push({ key: key, entry: feed.entry_id, time: time, type: "Help request" });
+        }
+        if (feed[RESIDENT_DOOR_FIELD] == "1") {
+            list.push({ key: key, entry: feed.entry_id, time: time, type: "John Smith entered room" });
         }
     }
     return list;
